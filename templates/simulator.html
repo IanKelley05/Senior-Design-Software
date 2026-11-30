@@ -1,10 +1,9 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RHIT | Interactive glove simulator</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='simulator.css') }}">
 <script id="vest-config" type="application/json">{{ grid|tojson }}</script>
 <script defer src="{{ url_for('static', filename='vest.js') }}"></script><script defer src="{{ url_for('static', filename='simulator.js') }}"></script></head>
-<body><main>
+<body class="sender-page"><main>
 <header><div class="brand"><span class="brand-mark">R</span><div><h1>RHIT <span>Interactive glove simulator</span></h1><p>Choose your impact, then click the vest.</p></div></div><a class="badge" href="{{ main_url }}" target="_blank" rel="noopener">Open main dashboard ↗</a></header>
 <div class="connection"><span id="sender-status" role="status">Connecting to the receiver…</span><span class="badge">SIMULATED GLOVE + VEST</span></div>
 <div class="simulator-layout">

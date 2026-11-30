@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-require('../static/replay.js');
+require('../static/vest.js');
 const Replay = globalThis.RhitReplay;
 
 for (const total of [1, 3, 100, 3000]) {

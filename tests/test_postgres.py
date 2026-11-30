@@ -14,8 +14,8 @@ from psycopg import sql
 
 from rhit import create_app, database
 from rhit.reception import start_receiver
-from simulator import make_packet
-from test_udp import wait_for
+from simulator_web import make_packet
+from test_core import wait_for
 
 
 @unittest.skipUnless(os.getenv("RHIT_TEST_DATABASE"), "Set RHIT_TEST_DATABASE to a dedicated test database")
