@@ -14,7 +14,22 @@ import psycopg
 from rhit import create_app, processing, reception
 from rhit.processing import GRID, parse_regions, validate_contact, validate_hit, validate_name
 from rhit.reception import decode_datagram
-from simulator_web import create_simulator, make_packet
+from simulator_web import create_simulator
+
+
+
+def make_packet(device_id, boot_id, sequence, force):
+    # use the same wire packet format as the interactive simulator
+    return {
+        "protocol_version": 2,
+        "device_id": device_id,
+        "boot_id": boot_id,
+        "sequence": sequence,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "rows": [4, 5],
+        "columns": [5, 6],
+        "simulated_force_n": force,
+    }
 
 
 class DashboardTests(unittest.TestCase):
@@ -145,7 +160,7 @@ def wait_for(predicate, timeout=5):
 
 class PacketTests(unittest.TestCase):
     def setUp(self):
-        self.packet = make_packet("test-device", str(uuid4()), 0, "chest", 123)
+        self.packet = make_packet("test-device", str(uuid4()), 0, 123)
 
     def test_stable_identity_and_distinct_devices_boots_sequences(self):
         identity = processing.packet_to_hit(self.packet)["event_id"]
@@ -155,7 +170,7 @@ class PacketTests(unittest.TestCase):
             self.assertNotEqual(processing.packet_to_hit({**self.packet, **change})["event_id"], identity)
 
     def test_wire_metadata_validation(self):
-        for change in ({"protocol_version": True}, {"protocol_version": 2}, {"device_id": []}, {"device_id": "a:b"}, {"boot_id": "bad"}, {"boot_id": 1}, {"sequence": True}, {"sequence": -1}, {"sequence": 2**63}, {"sequence": 1.0}, {"extra": 1}):
+        for change in ({"protocol_version": True}, {"protocol_version": 99}, {"device_id": []}, {"device_id": "a:b"}, {"boot_id": "bad"}, {"boot_id": 1}, {"sequence": True}, {"sequence": -1}, {"sequence": 2**63}, {"sequence": 1.0}, {"extra": 1}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 processing.packet_to_hit({**self.packet, **change})
 
@@ -170,7 +185,7 @@ class ReceiverTests(unittest.TestCase):
         self.app = create_app({"TESTING": True, "UDP_HOST": "127.0.0.1", "UDP_PORT": 0, "PGDATABASE": "", "PGUSER": ""})
         self.receiver = reception.start_receiver(self.app)
         self.addCleanup(self.receiver.stop)
-        self.packet = make_packet("test-device", str(uuid4()), 0, self.app.config["VEST_REGIONS"][0], 123)
+        self.packet = make_packet("test-device", str(uuid4()), 0, 123)
 
     def send(self, data=None):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:

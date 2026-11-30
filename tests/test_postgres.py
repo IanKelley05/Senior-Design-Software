@@ -14,8 +14,7 @@ from psycopg import sql
 
 from rhit import create_app, database
 from rhit.reception import start_receiver
-from simulator_web import make_packet
-from test_core import wait_for
+from test_core import make_packet, wait_for
 
 
 @unittest.skipUnless(os.getenv("RHIT_TEST_DATABASE"), "Set RHIT_TEST_DATABASE to a dedicated test database")
@@ -74,7 +73,6 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(data["session"]["hit_count"], 2)
         self.assertEqual(data["session"]["average_force_n"], 200)
         self.assertEqual(data["session"]["max_force_n"], 300)
-        self.assertEqual(data["regions"][0]["hit_count"], 2)
         end = fresh.post(f"/api/sessions/{session_id}/end").json
         self.assertEqual(fresh.post(f"/api/sessions/{session_id}/end").json, end)
         self.assertEqual(fresh.post(path, json=hit).status_code, 409)
@@ -151,7 +149,7 @@ class PostgresTests(unittest.TestCase):
         self.addCleanup(receiver.stop)
         boot = str(uuid4())
         def packet(seq):
-            return make_packet("integration-device", boot, seq, self.config["VEST_REGIONS"][0], 100)
+            return make_packet("integration-device", boot, seq, 100)
         def send(data, expected_received):
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 sock.sendto(json.dumps(data).encode(), ("127.0.0.1", receiver.port))

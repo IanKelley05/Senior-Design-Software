@@ -135,7 +135,7 @@ unsupported versions are rejected. Region IDs are the configured `VEST_REGIONS`.
 | `region` | One configured vest region ID, e.g. `upper-left`. |
 | `simulated_force_n` | Finite nonnegative JSON number: supplied simulated estimated force in newtons. Zero is valid; strings and booleans are not. |
 
-Example event (timestamps are illustrative; use the CLI to create current ones):
+Historical packet example with an illustrative timestamp:
 
 ```json
 {

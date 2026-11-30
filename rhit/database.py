@@ -146,5 +146,4 @@ def session_detail(config, session_id):
         if session is None:
             raise SessionError("Session not found", 404)
         hits = connection.execute("SELECT * FROM hits WHERE session_id=%s ORDER BY timestamp, event_id", (session_id,)).fetchall()
-        regions = connection.execute("SELECT region, count(*)::integer AS hit_count FROM hits WHERE session_id=%s AND region IS NOT NULL GROUP BY region ORDER BY region", (session_id,)).fetchall()
-        return {"session": session, "hits": hits, "regions": regions}
+        return {"session": session, "hits": hits}

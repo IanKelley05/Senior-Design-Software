@@ -8,7 +8,6 @@ let aim = {x:180,y:280};
 let ready = false, busy = false, lastPacket = null, sequence = 0;
 // a fresh page load acts like a new glove boot
 const boot = crypto.randomUUID();
-let statusTimer;
 function preview() {
   target.preview = target.contains(aim) ? target.footprint(aim,size) : null;
   target.draw();
@@ -30,7 +29,7 @@ async function status() {
     getElement('sender-status').textContent = 'Simulator connection unavailable. Check both terminals.';
   }
   controls();
-  statusTimer=setTimeout(status,1500);
+  setTimeout(status, 1500);
 }
 async function transmit(packet) {
   if(busy || !ready) return;

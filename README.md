@@ -153,7 +153,7 @@ Flask's reloader and multiple web workers are disabled for this local demo.
 Keep the unauthenticated demo on loopback. For LAN testing, `0.0.0.0` is a bind
 address, never a sender destination. Restart both apps after configuration changes.
 
-## Counters and legacy command-line simulator
+## Receiver counters
 
 `GET /api/udp` and the dashboard show received, accepted, duplicate, invalid,
 inactive-session and database-failure counts, plus in-flight/internal errors.
@@ -161,20 +161,6 @@ These reset with the receiver; saved sessions do not. They cover datagrams read
 from the socket, not network/OS-buffer drops. UDP has no transport acknowledgement
 and no packet-loss guarantee. The interactive sender separately reads back the
 stable event ID to confirm storage; an uncertain retry uses the identical packet.
-
-The old terminal-only simulator remains supported for v1 compatibility checks.
-It produces **legacy region hits**, not spatial heatmap footprints:
-
-```powershell
-.\.venv\Scripts\python.exe simulator_web.py one --region upper-left --force 125 --repeat 3
-.\.venv\Scripts\python.exe simulator_web.py sequence --rate 4 --force 100
-.\.venv\Scripts\python.exe simulator_web.py continuous --rate 5 --count 20
-.\.venv\Scripts\python.exe simulator_web.py malformed --kind json --repeat 3
-Invoke-RestMethod http://127.0.0.1:5000/api/udp | ConvertTo-Json -Depth 4
-```
-
-For its metadata/rules see [legacy protocol v1](support/protocol.md#legacy-region-only-protocol-v1). Use the
-interactive website for the new 12 x 10 spatial demo.
 
 ## Verification
 
@@ -188,7 +174,7 @@ $env:RHIT_TEST_DATABASE = 'rhit_test'
 Remove-Item Env:RHIT_TEST_DATABASE
 ```
 
-Run `tests/verify.py dashboard`, `interactive`, `udp`, or `replay` to check
+Run `tests/verify.py dashboard`, `interactive`, or `replay` to check
 one scenario instead of the full suite. The replay browser check measures an actual uninterrupted 30-second run and
 tests mode switching, backtracking, fixed scales, pauses and session isolation.
 For fast deterministic clock checks, including 1-hit and 3,000-hit sessions,
@@ -245,7 +231,7 @@ and its data remain in their existing local paths so recordings keep working.
 | `rhit/processing.py` | Grid loading, packet normalization and shared hit validation. |
 | `rhit/reception.py` | Background UDP reception and packet counters. |
 | `rhit/database.py` | Session/hit transactions, queries and migration command. |
-| `simulator_web.py` | Interactive sender website; optional CLI packet subcommands. |
+| `simulator_web.py` | Interactive sender website and UDP sending. |
 | `rhit/vest.json` | One shared definition of wire geometry and footprint sizes. |
 | `web/static/vest.js` | Shared heatmap renderer and 30-second replay clock. |
 | `web/static/app.js`, `web/static/simulator.js` | Each website's controls and polling. |
@@ -255,10 +241,12 @@ and its data remain in their existing local paths so recordings keep working.
 | `support/protocol.md` | Current wire-grid packets and legacy protocol reference. |
 
 The code is grouped by responsibility rather than split into small helper files.
-The optional CLI sender now shares `simulator_web.py`: no arguments opens the
-website; `one`, `sequence`, `continuous`, and `malformed` run terminal checks.
-Database files, environment settings, migration history and all verification
-cases are preserved. No database migration is needed for this consolidation.
+The simulator only runs the interactive website. Packet fixtures and invalid
+input checks live in the tests.
+Saved sessions and migration history are preserved. The obsolete terminal sender
+and its browser scenario have been removed. Core tests still check invalid packets
+and duplicate delivery while the interactive browser test checks the real UDP path.
+No database migration is needed for this cleanup.
 
 Main API: `GET /api/status`, `GET /api/udp`, `GET/POST /api/sessions`,
 `POST /api/sessions/<id>/end`, `GET/POST /api/sessions/<id>/hits`, and
