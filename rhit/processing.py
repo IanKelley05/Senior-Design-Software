@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 # both websites use this same wire layout
-GRID_FILE = Path(__file__).resolve().parent.parent / "config" / "vest.json"
+GRID_FILE = Path(__file__).resolve().parent / "vest.json"
 GRID = json.loads(GRID_FILE.read_text(encoding="utf-8"))
 
 

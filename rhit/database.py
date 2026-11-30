@@ -49,7 +49,7 @@ def check_connection(config):
 @with_appcontext
 def init_db_command():
     """Apply pending numbered SQL migrations without deleting existing records."""
-    migrations = Path(__file__).resolve().parent.parent / "migrations"
+    migrations = Path(__file__).resolve().parent.parent / "support" / "postgres"
     try:
         with connect(current_app.config) as connection:
             # only let one setup command change the tables at a time

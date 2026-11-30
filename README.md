@@ -46,7 +46,7 @@ arrow keys to aim, then Enter/Space to hit. Ctrl+C stops each terminal's server.
 
 ## Heatmaps and replay
 
-The vest uses 12 columns and 10 rows of copper wire. `config/vest.json` is the
+The vest uses 12 columns and 10 rows of copper wire. `rhit/vest.json` is the
 single geometry and footprint configuration for both websites. Rows run top to
 bottom; columns run left to right in the front view. Confirm the physical layout
 and electrical mapping with the hardware team before connecting real devices.
@@ -75,7 +75,7 @@ The dashboard polls approximately every 250 ms; UDP reception runs independently
 `app.py`, reload the dashboard, and select the saved session. Its heatmap, history
 and statistics should match.
 
-See [protocol.md](docs/protocol.md) for current/legacy packet examples, validation,
+See [protocol.md](support/protocol.md) for current/legacy packet examples, validation,
 wire-coordinate assumptions, counters and storage details. This is a temporary
 complete-hit demo protocol; real glove and vest messages may arrive separately.
 
@@ -105,8 +105,8 @@ Python 3.13 was used for verification. With PostgreSQL installed and running:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
+.\.venv\Scripts\python.exe -m pip install -r support/requirements.txt
+Copy-Item support/.env.example .env
 ```
 
 Skip the copy if `.env` already exists. No PowerShell activation policy change is
@@ -145,7 +145,7 @@ pretends to save hits.
 - `UDP_TARGET_HOST`: sender's UDP destination, default `127.0.0.1`.
 - `PG*`: PostgreSQL connection settings.
 - `HIT_FUTURE_TOLERANCE_SECONDS`: allowed clock lead, default 5 seconds.
-- `VEST_REGIONS`: legacy v1 inputs only; new geometry is in `config/vest.json`.
+- `VEST_REGIONS`: legacy v1 inputs only; new geometry is in `rhit/vest.json`.
 
 Process environment variables override `.env`. Importing the app and running
 `init-db` do not start UDP. Use `python app.py` to run one exclusive receiver;
@@ -173,7 +173,7 @@ It produces **legacy region hits**, not spatial heatmap footprints:
 Invoke-RestMethod http://127.0.0.1:5000/api/udp | ConvertTo-Json -Depth 4
 ```
 
-For its metadata/rules see [legacy protocol v1](docs/protocol.md#legacy-region-only-protocol-v1). Use the
+For its metadata/rules see [legacy protocol v1](support/protocol.md#legacy-region-only-protocol-v1). Use the
 interactive website for the new 12 x 10 spatial demo.
 
 ## Verification
@@ -181,14 +181,14 @@ interactive website for the new 12 x 10 spatial demo.
 Install optional browser-test dependencies (Microsoft Edge must be installed):
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install -r support/requirements-dev.txt
 $env:RHIT_TEST_DATABASE = 'rhit_test'
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe scripts\verify.py
+.\.venv\Scripts\python.exe tests\verify.py
 Remove-Item Env:RHIT_TEST_DATABASE
 ```
 
-Run `scripts/verify.py dashboard`, `interactive`, `udp`, or `replay` to check
+Run `tests/verify.py dashboard`, `interactive`, `udp`, or `replay` to check
 one scenario instead of the full suite. The replay browser check measures an actual uninterrupted 30-second run and
 tests mode switching, backtracking, fixed scales, pauses and session isolation.
 For fast deterministic clock checks, including 1-hit and 3,000-hit sessions,
@@ -202,10 +202,39 @@ Browser screenshots are saved in ignored `.local/`.
 Optional actual process-restart test (end any active demo session first):
 
 ```powershell
-.\.venv\Scripts\python.exe scripts\verify_restart.py
+.\.venv\Scripts\python.exe tests\verify_restart.py
 ```
 
 This leaves an ended legacy verification session in your configured database.
+
+## Folder guide
+
+The project has four source and support folders:
+
+| Folder | What belongs here |
+| --- | --- |
+| `rhit/` | Python backend and the shared vest wire layout |
+| `web/` | Both page templates and all browser JavaScript and CSS |
+| `tests/` | Automated checks including the browser and restart checks |
+| `support/` | Packet documentation and files needed to install or set up the app |
+
+Inside `support/`, `postgres/` contains the numbered SQL migrations that create
+and update database tables. `requirements.txt` lists the Python libraries the
+app needs; `requirements-dev.txt` adds browser testing tools. `.env.example`
+is a blank settings template for a fresh checkout. These files are used for setup.
+
+The hidden local files have separate jobs and stay out of GitHub:
+
+- `.env` holds this laptop's database connection settings and credentials.
+- `.venv/` contains the Python environment used by the launch commands.
+- `.local/postgres/` contains PostgreSQL programs and `.local/data/` holds saved
+  sessions and hits. Other `.local/` files include logs and test screenshots.
+- `__pycache__/` folders are generated Python caches. They can be removed but
+  Python may recreate them when the app runs.
+- `.git/` stores Git history. `AGENTS.md` is the single repository workflow guide.
+
+Only the SQL migrations are tracked in Git. The running PostgreSQL installation
+and its data remain in their existing local paths so recordings keep working.
 
 ## Files and endpoints
 
@@ -217,13 +246,13 @@ This leaves an ended legacy verification session in your configured database.
 | `rhit/reception.py` | Background UDP reception and packet counters. |
 | `rhit/database.py` | Session/hit transactions, queries and migration command. |
 | `simulator_web.py` | Interactive sender website; optional CLI packet subcommands. |
-| `config/vest.json` | One shared definition of wire geometry and footprint sizes. |
-| `static/vest.js` | Shared heatmap renderer and 30-second replay clock. |
-| `static/app.js`, `static/simulator.js` | Each website's controls and polling. |
-| `static/style.css`, `templates/` | Shared styles and the two page templates. |
-| `migrations/` | Two versioned SQL migrations, retained for existing recordings. |
-| `tests/`, `scripts/` | Core, PostgreSQL and browser verification. |
-| `docs/protocol.md` | Current wire-grid packets and legacy protocol reference. |
+| `rhit/vest.json` | One shared definition of wire geometry and footprint sizes. |
+| `web/static/vest.js` | Shared heatmap renderer and 30-second replay clock. |
+| `web/static/app.js`, `web/static/simulator.js` | Each website's controls and polling. |
+| `web/static/style.css`, `web/templates/` | Shared styles and the two page templates. |
+| `support/postgres/` | Two versioned SQL migrations, retained for existing recordings. |
+| `tests/` | Core, PostgreSQL and browser verification. |
+| `support/protocol.md` | Current wire-grid packets and legacy protocol reference. |
 
 The code is grouped by responsibility rather than split into small helper files.
 The optional CLI sender now shares `simulator_web.py`: no arguments opens the

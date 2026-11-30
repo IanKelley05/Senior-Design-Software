@@ -7,11 +7,11 @@ it from footprint size or acceleration.
 
 ## Coordinate convention and limitations
 
-`config/vest.json` is the shared geometry for both websites. Rows are numbered
+`rhit/vest.json` is the shared geometry for both websites. Rows are numbered
 **1–10, top to bottom**; columns are **1–12, left to right as the viewer sees the
 front of the vest**. These are demo coordinates, not yet confirmed electrical
 pin numbers. Wire positions, outline, and footprint presets all live in that
-file; `static/vest.js` draws both views from it. The canvas is only a visual
+file; `web/static/vest.js` draws both views from it. The canvas is only a visual
 rendering surface; PostgreSQL stores the wire arrays.
 
 Separate active-row and active-column lists do **not** uniquely identify every

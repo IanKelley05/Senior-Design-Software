@@ -18,8 +18,8 @@ def create_app(test_config=None):
     root = Path(__file__).resolve().parent.parent
     # grab the local settings from our env file
     load_dotenv(root / ".env")
-    app = Flask(__name__, template_folder=str(root / "templates"),
-                static_folder=str(root / "static"))
+    app = Flask(__name__, template_folder=str(root / "web" / "templates"),
+                static_folder=str(root / "web" / "static"))
     app.config.from_mapping(
         APP_HOST=os.getenv("APP_HOST", "127.0.0.1"),
         APP_PORT=int(os.getenv("APP_PORT", "5000")),

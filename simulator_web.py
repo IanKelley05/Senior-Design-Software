@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+from pathlib import Path
 import json
 import math
 import os
@@ -21,7 +22,9 @@ from rhit.processing import GRID, packet_to_hit
 def create_simulator(test_config=None):
     # use the same settings without starting another receiver
     settings = create_app(test_config).config
-    app = Flask(__name__)
+    root = Path(__file__).resolve().parent
+    app = Flask(__name__, template_folder=str(root / "web" / "templates"),
+                static_folder=str(root / "web" / "static"))
     app.config.update(
         MAX_CONTENT_LENGTH=16384,
         SIMULATOR_HOST=os.getenv("SIMULATOR_HOST", "127.0.0.1"),

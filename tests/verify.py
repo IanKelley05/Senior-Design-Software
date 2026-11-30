@@ -1,4 +1,4 @@
-"""Browser/UDP verification in disposable schemas: python scripts/verify.py [scenario]."""
+"""Browser/UDP verification in disposable schemas: python tests/verify.py [scenario]."""
 import asyncio
 from datetime import datetime, timezone
 import os
