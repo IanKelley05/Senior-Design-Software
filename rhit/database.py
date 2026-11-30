@@ -52,6 +52,7 @@ def init_db_command():
     migrations = Path(__file__).resolve().parent.parent / "migrations"
     try:
         with connect(current_app.config) as connection:
+            # only let one setup command change the tables at a time
             connection.execute("SELECT pg_advisory_xact_lock(49595001)")
             connection.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())")
             applied = {row["name"] for row in connection.execute("SELECT name FROM schema_migrations").fetchall()}
@@ -84,14 +85,13 @@ def end_session(config, session_id):
         session = locked_session(connection, session_id)
         if session["ended_at"] is None:
             session = connection.execute("UPDATE training_sessions SET ended_at=clock_timestamp() WHERE id=%s RETURNING *", (session_id,)).fetchone()
-        return session  # Repeated ending preserves the original end time.
+        return session  # keep the first end time if the button gets clicked again
 
 
 def save_hit(config, session_id, hit):
     with connect(config) as connection:
         if session_id is None:
-            # Resolve and lock the active session in the same transaction as
-            # insertion. Never cache its ID in the UDP thread.
+            # lock this session so ending it cannot race with saving a hit
             session = connection.execute(
                 "SELECT * FROM training_sessions WHERE ended_at IS NULL FOR UPDATE"
             ).fetchone()
@@ -104,15 +104,24 @@ def save_hit(config, session_id, hit):
             raise InactiveSession("This session has ended; no hits were accepted.")
         if hit["timestamp"] < session["started_at"]:
             raise SessionError("Hit timestamp is before the session start", 400)
+        contact = None
+        if hit["contact"] is not None:
+            contact = Jsonb(hit["contact"])
+
+        # the database blocks a repeated event id from making a second row
         saved = connection.execute(
             "INSERT INTO hits (event_id, session_id, timestamp, region, force_n, contact) "
             "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (event_id) DO NOTHING RETURNING *",
-            (hit["event_id"], session_id, hit["timestamp"], hit["region"], hit["force_n"], Jsonb(hit["contact"]) if hit["contact"] is not None else None),
+            (hit["event_id"], session_id, hit["timestamp"], hit["region"], hit["force_n"], contact),
         ).fetchone()
         if saved is not None:
             return saved, True
         saved = connection.execute("SELECT * FROM hits WHERE event_id=%s", (hit["event_id"],)).fetchone()
-        if saved["session_id"] != session_id or any(saved[key] != value for key, value in hit.items()):
+        same_hit = saved["session_id"] == session_id
+        for key, value in hit.items():
+            if saved[key] != value:
+                same_hit = False
+        if not same_hit:
             raise SessionError("event_id already exists with a different session or payload")
         return saved, False
 
@@ -131,7 +140,7 @@ def list_sessions(config):
 
 def session_detail(config, session_id):
     with connect(config) as connection:
-        # A single snapshot makes counts and hit records agree under concurrent writes.
+        # read totals and hits from the same snapshot so the numbers agree
         connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         session = connection.execute(SUMMARY_SQL + " WHERE s.id=%s GROUP BY s.id", (session_id,)).fetchone()
         if session is None:

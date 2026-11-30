@@ -16,6 +16,7 @@ from .processing import GRID
 
 def create_app(test_config=None):
     root = Path(__file__).resolve().parent.parent
+    # grab the local settings from our env file
     load_dotenv(root / ".env")
     app = Flask(__name__, template_folder=str(root / "templates"),
                 static_folder=str(root / "static"))
@@ -45,13 +46,14 @@ def create_app(test_config=None):
     return app
 
 
-# HTTP routes and response formatting. SQL stays in database.py.
+# these routes connect the buttons on the page to the backend
 
 
 web = Blueprint("web", __name__)
 
 
 def serializable(value):
+    # turn database dates and ids into values the browser can read
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, UUID):
@@ -107,7 +109,7 @@ def status():
 
 @web.get("/api/udp")
 def udp_status():
-    # No database round trip: usable even while the receiver encounters DB errors.
+    # these counters still work when the database is down
     return jsonify(reception.receiver_status(current_app))
 
 
@@ -128,7 +130,8 @@ def event_receipt(event_id):
 @web.post("/api/sessions")
 def start():
     name = processing.validate_name(body().get("name"))
-    return jsonify(serializable(database.start_session(current_app.config, name))), 201
+    session = database.start_session(current_app.config, name)
+    return jsonify(serializable(session)), 201
 
 
 @web.post("/api/sessions/<int:session_id>/end")
@@ -138,10 +141,15 @@ def end(session_id):
 
 @web.get("/api/sessions/<int:session_id>/hits")
 def hits(session_id):
-    return jsonify(serializable(database.session_detail(current_app.config, session_id)))
+    detail = database.session_detail(current_app.config, session_id)
+    return jsonify(serializable(detail))
 
 
 @web.post("/api/sessions/<int:session_id>/hits")
 def add_hit(session_id):
     saved, inserted = processing.process_hit(body(), current_app.config, session_id)
-    return jsonify(hit=serializable(saved), inserted=inserted), 201 if inserted else 200
+    if inserted:
+        status_code = 201
+    else:
+        status_code = 200
+    return jsonify(hit=serializable(saved), inserted=inserted), status_code

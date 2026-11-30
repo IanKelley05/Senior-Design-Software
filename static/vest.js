@@ -1,4 +1,4 @@
-// Shared geometry and drawing for the receiver dashboard and separate sender UI.
+// both pages use this to draw the vest
 class RhitVest {
   constructor(canvas, grid) {
     this.canvas = canvas;
@@ -43,9 +43,15 @@ class RhitVest {
     const mapped = hits.filter(hit => hit.contact && hit.contact.grid_rows === grid.rows && hit.contact.grid_columns === grid.columns);
     const counts = Array.from({length: grid.rows}, () => Array(grid.columns).fill(0));
     const forces = Array.from({length: grid.rows}, () => Array(grid.columns).fill(0));
-    for (const hit of mapped) for (const row of hit.contact.rows) for (const col of hit.contact.columns) {
-      counts[row - 1][col - 1]++;
-      forces[row - 1][col - 1] = Math.max(forces[row - 1][col - 1], hit.force_n);
+    // count each covered crossing and keep the hardest hit there
+    for (const hit of mapped) {
+      for (const row of hit.contact.rows) {
+        for (const column of hit.contact.columns) {
+          counts[row - 1][column - 1]++;
+          const previousForce = forces[row - 1][column - 1];
+          forces[row - 1][column - 1] = Math.max(previousForce, hit.force_n);
+        }
+      }
     }
     return {mapped, counts, forces, peak: Math.max(0, ...counts.flat()), peakForce: Math.max(0, ...forces.flat())};
   }
@@ -76,18 +82,23 @@ class RhitVest {
     const width = this.surface.width, height = this.surface.height;
     const image = ctx.createImageData(width, height);
     const sample = (r,c) => this.values[r]?.[c] || 0;
-    if (this.scaleMaximum) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      const gx = (x * 2 - b.x) / b.width * g.columns - .5;
-      const gy = (y * 2 - b.y) / b.height * g.rows - .5;
-      const c = Math.floor(gx), r = Math.floor(gy), fx = gx - c, fy = gy - r;
-      const value = sample(r,c)*(1-fx)*(1-fy) + sample(r,c+1)*fx*(1-fy) + sample(r+1,c)*(1-fx)*fy + sample(r+1,c+1)*fx*fy;
-      if (value <= 0) continue;
-      const t = Math.min(1, value / this.scaleMaximum);
-      const stops = [[38,139,168],[255,196,98],[255,91,70]];
-      const i = t < .5 ? 0 : 1, mix = t < .5 ? t*2 : (t-.5)*2;
-      const offset = (y * width + x) * 4;
-      for (let k=0;k<3;k++) image.data[offset+k] = stops[i][k] + mix*(stops[i+1][k]-stops[i][k]);
-      image.data[offset+3] = Math.min(1, t * 1.5) * 240;
+    if (this.scaleMaximum) {
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const gx = (x * 2 - b.x) / b.width * g.columns - .5;
+          const gy = (y * 2 - b.y) / b.height * g.rows - .5;
+          const c = Math.floor(gx), r = Math.floor(gy), fx = gx - c, fy = gy - r;
+          // blend nearby crossings so the colors look smooth
+          const value = sample(r,c)*(1-fx)*(1-fy) + sample(r,c+1)*fx*(1-fy) + sample(r+1,c)*(1-fx)*fy + sample(r+1,c+1)*fx*fy;
+          if (value <= 0) continue;
+          const t = Math.min(1, value / this.scaleMaximum);
+          const stops = [[38,139,168],[255,196,98],[255,91,70]];
+          const i = t < .5 ? 0 : 1, mix = t < .5 ? t*2 : (t-.5)*2;
+          const offset = (y * width + x) * 4;
+          for (let k=0;k<3;k++) image.data[offset+k] = stops[i][k] + mix*(stops[i+1][k]-stops[i][k]);
+          image.data[offset+3] = Math.min(1, t * 1.5) * 240;
+        }
+      }
     }
     ctx.putImageData(image,0,0);
   }
@@ -103,7 +114,7 @@ class RhitVest {
   draw() {
     const ctx=this.ctx,g=this.grid,b=g.bounds,now=performance.now();
     ctx.setTransform(2,0,0,2,0,0); ctx.clearRect(0,0,g.width,g.height);
-    // Dummy head and neck; only the vest accepts contacts.
+    // draw the head and neck but only accept hits on the vest
     ctx.fillStyle='#293542'; ctx.strokeStyle='#536479'; ctx.lineWidth=1.2;
     ctx.beginPath(); ctx.roundRect(161,64,38,48,10); ctx.fill();
     ctx.beginPath(); ctx.ellipse(180,42,33,37,0,0,Math.PI*2); ctx.fill(); ctx.stroke();
@@ -129,8 +140,8 @@ class RhitVest {
 globalThis.RhitVest=RhitVest;
 
 
-// Pure replay clock. Each saved hit owns an equal slice of a 30-second timeline.
-// count is the number of revealed hits; zero is the blank starting frame.
+// spread all the hits across thirty seconds
+// count tells us how many hits to show so far
 class RhitReplay {
   constructor(total = 0) { this.reset(total); }
   reset(total) {
@@ -155,9 +166,16 @@ class RhitReplay {
     this.elapsed = Math.min(this.duration, this.elapsed + Math.max(0, now - this.lastTime));
     this.lastTime = now;
     this.count = Math.min(this.total, Math.floor(this.elapsed / this.duration * this.total) + 1);
-    if (this.elapsed >= this.duration) { this.playing = false; this.lastTime = null; }
+    if (this.elapsed >= this.duration) {
+      this.playing = false;
+      this.lastTime = null;
+    }
   }
-  pause(now) { this.tick(now); this.playing = false; this.lastTime = null; }
+  pause(now) {
+    this.tick(now);
+    this.playing = false;
+    this.lastTime = null;
+  }
   seek(count) {
     this.active = true;
     this.playing = false;

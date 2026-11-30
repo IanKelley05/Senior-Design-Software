@@ -46,8 +46,7 @@ class UDPReceiver:
         self.state = "starting"
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            # Windows otherwise permits surprising duplicate binds. On Unix,
-            # leaving SO_REUSEADDR/PORT off gives exclusive address ownership.
+            # stop another copy of the app from using this udp port on windows
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             self.sock.bind((config["UDP_HOST"], config["UDP_PORT"]))
@@ -56,6 +55,7 @@ class UDPReceiver:
         except Exception:
             self.sock.close()
             raise
+        # listen in the background so flask can still answer the browser
         self.thread = threading.Thread(target=self.run, name="rhit-udp", daemon=True)
 
     def start(self):
@@ -65,8 +65,12 @@ class UDPReceiver:
     def snapshot(self):
         with self.lock:
             counters = dict(self.counts)
+        finished = 0
+        for key in COUNTERS:
+            if key != "received":
+                finished += counters[key]
         return {"state": self.state, "host": self.host, "port": self.port,
-                "counters": counters, "in_flight": counters["received"] - sum(counters[key] for key in COUNTERS if key != "received")}
+                "counters": counters, "in_flight": counters["received"] - finished}
 
     def increment(self, key):
         with self.lock:
@@ -82,20 +86,22 @@ class UDPReceiver:
         except (ValueError, database.SessionError):
             self.increment("invalid")
         except psycopg.Error:
-            # A failed/uncertain commit must never be counted as accepted.
+            # only count a hit as accepted after the database write succeeds
             self.increment("database_failures")
         except Exception as error:
             self.increment("processing_failures")
             logger.error("Unexpected UDP processing failure (%s)", type(error).__name__)
         else:
-            self.increment("accepted" if inserted else "duplicate")
+            if inserted:
+                self.increment("accepted")
+            else:
+                self.increment("duplicate")
 
     def run(self):
         try:
             while not self.stopping.is_set():
                 try:
-                    # Read the full possible datagram; enforce our smaller limit
-                    # in decode_datagram so oversized input counts as invalid.
+                    # read the packet first then check its size when decoding
                     data, _ = self.sock.recvfrom(65535)
                 except socket.timeout:
                     continue
@@ -112,7 +118,7 @@ class UDPReceiver:
 
     def stop(self):
         self.stopping.set()
-        # Let any in-progress transaction finish before releasing the port.
+        # let the current database write finish before we shut down
         if self.thread.is_alive():
             self.thread.join()
         else:

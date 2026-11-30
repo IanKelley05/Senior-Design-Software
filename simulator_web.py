@@ -19,7 +19,7 @@ from rhit.processing import GRID, packet_to_hit
 
 
 def create_simulator(test_config=None):
-    # Reuse environment loading/validation, but never start a receiver or query DB.
+    # use the same settings without starting another receiver
     settings = create_app(test_config).config
     app = Flask(__name__)
     app.config.update(
@@ -41,7 +41,11 @@ def create_simulator(test_config=None):
         try:
             udp = main_get("/api/udp")
             sessions = main_get("/api/sessions")
-            active = next((s for s in sessions if s["ended_at"] is None), None)
+            active = None
+            for session in sessions:
+                if session["ended_at"] is None:
+                    active = session
+                    break
             ready = udp["state"] == "running" and udp["port"] == app.config["UDP_PORT"] and active is not None
             return {"ready": ready, "active": active, "udp": udp,
                     "message": ("Ready — clicks send one UDP hit." if ready else
@@ -63,7 +67,8 @@ def create_simulator(test_config=None):
         try:
             if not isinstance(packet, dict) or packet.get("protocol_version") != 2:
                 raise ValueError("Interactive simulator requires a v2 grid packet")
-            hit = processing.validate_hit(processing.packet_to_hit(packet), settings)
+            hit = processing.packet_to_hit(packet)
+            hit = processing.validate_hit(hit, settings)
         except ValueError as error:
             return jsonify(error=str(error)), 400
         state = status()
@@ -71,6 +76,7 @@ def create_simulator(test_config=None):
             return jsonify(error=state["message"]), 409
         try:
             data = json.dumps(packet, allow_nan=False).encode("utf-8")
+            # send a real udp packet instead of writing straight to the database
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 sock.sendto(data, (app.config["UDP_TARGET_HOST"], app.config["UDP_PORT"]))
         except OSError:
@@ -79,8 +85,7 @@ def create_simulator(test_config=None):
 
     @app.get("/api/receipt/<uuid:event_id>")
     def receipt(event_id):
-        # Read-only confirmation, separate from sending. A lost UDP packet is
-        # never automatically replaced with a new identity.
+        # ask the main app if this exact event was actually saved
         try:
             saved = main_get("/api/events/" + str(event_id))
             return jsonify(saved)
@@ -92,7 +97,7 @@ def create_simulator(test_config=None):
     return app
 
 
-# Optional legacy packet and malformed-packet command-line checks.
+# optional terminal checks for old packets and bad packets
 
 
 def positive_rate(value):
@@ -125,8 +130,7 @@ def make_packet(device_id, boot_id, sequence, region, force):
 
 
 def run_cli():
-    # Shared .env and region configuration; this does not connect to PostgreSQL
-    # or start a Flask server/receiver. The simulator only sends UDP datagrams.
+    # terminal mode only sends packets and does not start a website
     config = create_app().config
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--host", default="127.0.0.1", help="destination laptop IP (not the bind address)")
@@ -187,7 +191,7 @@ def run_cli():
                 events += 1
                 if limit and events >= limit:
                     break
-                # Do not burst to catch up if this machine falls behind.
+                # keep the send rate steady if the laptop falls behind
                 deadline = max(deadline + 1 / args.rate, time.monotonic())
                 time.sleep(max(0, deadline - time.monotonic()))
     except KeyboardInterrupt:

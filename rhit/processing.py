@@ -7,7 +7,9 @@ from uuid import UUID, uuid5, NAMESPACE_URL
 import json
 from pathlib import Path
 
-GRID = json.loads((Path(__file__).resolve().parent.parent / "config" / "vest.json").read_text(encoding="utf-8"))
+# both websites use this same wire layout
+GRID_FILE = Path(__file__).resolve().parent.parent / "config" / "vest.json"
+GRID = json.loads(GRID_FILE.read_text(encoding="utf-8"))
 
 
 def validate_contact(value):
@@ -18,8 +20,9 @@ def validate_contact(value):
         wires = value[key]
         if not isinstance(wires, list) or not 1 <= len(wires) <= GRID[key]:
             raise ValueError(f"{key} must be a nonempty array of at most {GRID[key]} wire numbers")
-        if any(type(wire) is not int or not 1 <= wire <= GRID[key] for wire in wires):
-            raise ValueError(f"{key} must contain integers from 1 to {GRID[key]}")
+        for wire in wires:
+            if type(wire) is not int or not 1 <= wire <= GRID[key]:
+                raise ValueError(f"{key} must contain integers from 1 to {GRID[key]}")
         if len(set(wires)) != len(wires):
             raise ValueError(f"{key} must not contain duplicate wire numbers")
         result[key] = sorted(wires)
@@ -70,6 +73,7 @@ def validate_hit(data, config):
         contact = validate_contact(data["contact"])
     elif not isinstance(region, str) or region not in config["VEST_REGIONS"]:
         raise ValueError("Supply a wire contact or a configured legacy region")
+    # the glove simulator gives us force so we only check the value here
     force = data.get("force_n")
     try:
         valid_force = type(force) in (int, float) and math.isfinite(force) and force >= 0
@@ -86,7 +90,10 @@ def packet_to_hit(packet):
         raise ValueError("Unsupported protocol_version; expected integer 1 or 2")
     version = packet["protocol_version"]
     fields = {"protocol_version", "device_id", "boot_id", "sequence", "timestamp", "simulated_force_n"}
-    fields |= {"region"} if version == 1 else {"rows", "columns"}
+    if version == 1:
+        fields.add("region")
+    else:
+        fields.update({"rows", "columns"})
     if not isinstance(packet, dict) or set(packet) != fields:
         raise ValueError("Complete-hit packet must contain exactly: " + ", ".join(sorted(fields)))
     device = packet["device_id"]
@@ -101,8 +108,12 @@ def packet_to_hit(packet):
     sequence = packet["sequence"]
     if type(sequence) is not int or not 0 <= sequence <= 2**63 - 1:
         raise ValueError("sequence must be an integer from 0 to 9223372036854775807")
+    # the same device boot and sequence always give us the same event id
     identity = "rhit:complete-hit:" + json.dumps([device, boot, sequence], separators=(",", ":"))
-    location = {"region": packet["region"]} if version == 1 else {"contact": {"rows": packet["rows"], "columns": packet["columns"]}}
+    if version == 1:
+        location = {"region": packet["region"]}
+    else:
+        location = {"contact": {"rows": packet["rows"], "columns": packet["columns"]}}
     return {"event_id": str(uuid5(NAMESPACE_URL, identity)), "timestamp": packet["timestamp"],
             **location, "force_n": packet["simulated_force_n"]}
 
@@ -110,9 +121,11 @@ def packet_to_hit(packet):
 def process_hit(data, config, session_id=None):
     """Common validation and committed insertion path for every input transport."""
     from . import database
+    # udp packets and http hits both end up here
     hit = validate_hit(data, config)
     return database.save_hit(config, session_id, hit)
 
 
 def process_packet(packet, config, session_id=None):
-    return process_hit(packet_to_hit(packet), config, session_id)
+    hit = packet_to_hit(packet)
+    return process_hit(hit, config, session_id)
