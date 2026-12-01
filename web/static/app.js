@@ -2,6 +2,7 @@
 function getElement(id) {
   return document.getElementById(id);
 }
+// 1 settings and the session we are viewing
 const POLL_MS = 250;
 const LIST_MS = 2000;
 const grid = JSON.parse(getElement('vest-config').textContent);
@@ -51,6 +52,7 @@ function recordingLabel() {
   controls();
 }
 
+// 2 clear the old view before loading another session
 function resetView() {
   cancelAnimationFrame(replayFrame);
   replayFrame = null;
@@ -77,6 +79,7 @@ function resetView() {
   replayControls();
 }
 
+// 3 update the heatmap and legend
 function paintHeat(hits, fresh) {
   const maximum = heatMode === 'force' ? fullFields.peakForce : fullFields.peak;
   vest.setHits(hits, fresh, {mode: heatMode, scaleMaximum: maximum});
@@ -94,6 +97,7 @@ function paintHeat(hits, fresh) {
   getElement('unmapped-regions').textContent = (legacy ? legacy + ' legacy region-only hits have no wire coordinates. ' : '') + (mismatch ? mismatch + ' hits use a different grid size. ' : '') + 'These remain in totals and history but are not assigned invented positions on this heatmap.';
 }
 
+// 4 replay uses saved hits without changing the database
 function replayAvailable() {
   return Boolean(latestDetail?.session.ended_at && latestDetail.hits.length);
 }
@@ -157,6 +161,7 @@ function seekReplay(count) {
   renderScene();
 }
 
+// 5 update the totals and hit history from the database reply
 function displayDetail(detail) {
   if (String(detail.session.id) !== selectedId) return;
   const { session, hits } = detail;
@@ -175,6 +180,7 @@ function displayDetail(detail) {
   if (!session.ended_at) active = session;
   else if (active && active.id === session.id) active = null;
   recordingLabel();
+  // event ids tell us whether we need to rebuild the table
   const signature = selectedId + ':' + hits.map(hit => hit.event_id).join(',');
   if (signature !== lastSignature) {
     lastSignature = signature;
@@ -219,6 +225,8 @@ function updateSessions(sessions) {
   recordingLabel();
 }
 
+// 6 ask flask for fresh data without reloading the page
+// wait for each request so slow replies do not pile up
 async function poll(version) {
   const started = performance.now();
   const controller = new AbortController();
@@ -294,6 +302,7 @@ async function action(work) {
   finally { busy = false; controls(); restartPolling(true); }
 }
 
+// 7 hook up the buttons to the functions above
 getElement('start-form').addEventListener('submit', event => {
   event.preventDefault();
   action(async () => {

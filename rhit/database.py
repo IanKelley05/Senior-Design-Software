@@ -20,6 +20,7 @@ class InactiveSession(SessionError):
     """No active recording session is available for this hit."""
 
 
+# 1 connect to postgres with our local settings
 def connect(config):
     if not config["PGDATABASE"] or not config["PGUSER"]:
         raise psycopg.OperationalError("Database is not configured")
@@ -45,6 +46,7 @@ def check_connection(config):
     return {"available": True, "message": "PostgreSQL is ready. Sessions and accepted simulator hits are saved in the database."}
 
 
+# 2 apply missing setup scripts without wiping old sessions
 @click.command("init-db")
 @with_appcontext
 def init_db_command():
@@ -65,6 +67,7 @@ def init_db_command():
     click.echo("RHIT schema is ready. Existing sessions and hits were preserved.")
 
 
+# 3 start and end recording sessions
 def start_session(config, name):
     try:
         with connect(config) as connection:
@@ -88,6 +91,7 @@ def end_session(config, session_id):
         return session  # keep the first end time if the button gets clicked again
 
 
+# 4 save one hit or recognize an identical retry
 def save_hit(config, session_id, hit):
     with connect(config) as connection:
         if session_id is None:
@@ -115,6 +119,7 @@ def save_hit(config, session_id, hit):
             (hit["event_id"], session_id, hit["timestamp"], hit["region"], hit["force_n"], contact),
         ).fetchone()
         if saved is not None:
+            # the connection block commits before this returns to the receiver
             return saved, True
         saved = connection.execute("SELECT * FROM hits WHERE event_id=%s", (hit["event_id"],)).fetchone()
         same_hit = saved["session_id"] == session_id
@@ -126,6 +131,7 @@ def save_hit(config, session_id, hit):
         return saved, False
 
 
+# 5 calculate totals from saved hits instead of a separate counter
 SUMMARY_SQL = """
 SELECT s.*, count(h.event_id)::integer AS hit_count,
        avg(h.force_n::numeric)::double precision AS average_force_n, max(h.force_n) AS max_force_n

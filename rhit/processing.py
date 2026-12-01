@@ -12,6 +12,7 @@ GRID_FILE = Path(__file__).resolve().parent / "vest.json"
 GRID = json.loads(GRID_FILE.read_text(encoding="utf-8"))
 
 
+# 1 check that each wire number fits the vest
 def validate_contact(value):
     if not isinstance(value, dict) or set(value) != {"rows", "columns"}:
         raise ValueError("contact must contain rows and columns arrays")
@@ -46,6 +47,7 @@ def validate_name(value):
     return value.strip()
 
 
+# 2 check the timestamp and location and supplied force
 def validate_hit(data, config):
     try:
         if not isinstance(data.get("event_id"), str):
@@ -84,6 +86,7 @@ def validate_hit(data, config):
     return {"event_id": event_id, "timestamp": timestamp, "region": region, "force_n": float(force), "contact": contact}
 
 
+# 3 convert the udp packet into our database hit format
 def packet_to_hit(packet):
     """v2 wire footprints; v1 region packets retained for legacy demos."""
     if not isinstance(packet, dict) or type(packet.get("protocol_version")) is not int or packet["protocol_version"] not in (1, 2):
@@ -118,6 +121,7 @@ def packet_to_hit(packet):
             **location, "force_n": packet["simulated_force_n"]}
 
 
+# 4 check first then save through the same path for every input
 def process_hit(data, config, session_id=None):
     """Common validation and committed insertion path for every input transport."""
     from . import database

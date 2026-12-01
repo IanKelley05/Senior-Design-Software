@@ -15,6 +15,7 @@ _start_lock = threading.Lock()
 logger = logging.getLogger(__name__)
 
 
+# 1 turn packet bytes into a json object
 def decode_datagram(data: bytes) -> dict:
     """Reject oversized, nonstandard JSON and duplicate keys before validation."""
     if len(data) > MAX_PACKET_BYTES:
@@ -37,6 +38,7 @@ def decode_datagram(data: bytes) -> dict:
     return record
 
 
+# 2 keep the socket and counters together
 class UDPReceiver:
     def __init__(self, config):
         self.config = dict(config)
@@ -76,6 +78,7 @@ class UDPReceiver:
         with self.lock:
             self.counts[key] += 1
 
+    # 3 process one packet and count the result
     def handle(self, data):
         self.increment("received")
         try:
@@ -97,6 +100,7 @@ class UDPReceiver:
             else:
                 self.increment("duplicate")
 
+    # 4 keep listening until the app asks us to stop
     def run(self):
         try:
             while not self.stopping.is_set():
@@ -126,6 +130,7 @@ class UDPReceiver:
         self.state = "stopped"
 
 
+# 5 share one receiver for this app
 def start_receiver(app):
     """Idempotent per application; an exclusive bind also guards other processes."""
     with _start_lock:

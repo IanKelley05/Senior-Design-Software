@@ -1,6 +1,7 @@
 function getElement(id) {
   return document.getElementById(id);
 }
+// 1 remember the selected force and footprint
 const grid = JSON.parse(getElement('vest-config').textContent);
 const target = new RhitVest(getElement('target-vest'), grid);
 let size = grid.sizes.find(s => s.id === 'medium');
@@ -8,6 +9,7 @@ let aim = {x:180,y:280};
 let ready = false, busy = false, lastPacket = null, sequence = 0;
 // a fresh page load acts like a new glove boot
 const boot = crypto.randomUUID();
+// 2 preview where the next hit will land
 function preview() {
   target.preview = target.contains(aim) ? target.footprint(aim,size) : null;
   target.draw();
@@ -17,6 +19,7 @@ function controls() {
   getElement('target-vest').setAttribute('aria-disabled', String(!ready || busy));
   getElement('repeat-hit').disabled = !ready || busy || !lastPacket;
 }
+// 3 check whether the main app is ready to record
 async function status() {
   try {
     const response = await fetch('/api/status', {cache:'no-store',signal:AbortSignal.timeout(6000)});
@@ -31,6 +34,7 @@ async function status() {
   controls();
   setTimeout(status, 1500);
 }
+// 4 ask the simulator server to send the packet over udp
 async function transmit(packet) {
   if(busy || !ready) return;
   busy = true;
@@ -64,6 +68,7 @@ async function transmit(packet) {
     controls();
   }
 }
+// 5 build a fresh packet for this click
 function hit() {
   if(!ready || busy || !target.contains(aim)) return;
   const contact=target.footprint(aim,size);
@@ -80,6 +85,7 @@ function hit() {
   };
   transmit(lastPacket);
 }
+// 6 connect the mouse and keyboard controls
 getElement('target-vest').addEventListener('pointermove', event => {
   aim = target.point(event);
   preview();
