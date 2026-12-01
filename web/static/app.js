@@ -66,7 +66,6 @@ function resetView() {
   lastSignature = '';
   vest.clear();
   getElement('selected-title').textContent = selectedId ? 'Loading selected session…' : 'No session selected';
-  getElement('session-times').textContent = '';
   getElement('view-mode').textContent = selectedId ? 'Loading' : 'No saved sessions';
   getElement('hit-count').textContent = selectedId ? '—' : '0';
   getElement('average-force').textContent = '—';
@@ -85,11 +84,9 @@ function paintHeat(hits, fresh) {
   vest.setHits(hits, fresh, {mode: heatMode, scaleMaximum: maximum});
   getElement('mode-coverage').setAttribute('aria-pressed', String(heatMode === 'coverage'));
   getElement('mode-force').setAttribute('aria-pressed', String(heatMode === 'force'));
-  getElement('heat-description').textContent = heatMode === 'force' ? 'Force: highest simulated estimated glove force recorded at each potential wire crossing (N). Not force per wire or pressure.' : 'Coverage: number of hits covering each potential wire crossing.';
   getElement('legend-zero').textContent = heatMode === 'force' ? '0 N / no force' : '0 hits';
   getElement('legend-low').textContent = heatMode === 'force' ? 'Lower force' : 'Lower coverage';
   getElement('legend-high').textContent = forceText(maximum) + (heatMode === 'force' ? ' N' : ' hits');
-  getElement('grid-summary').textContent = vest.contacts.length + ' spatial hits shown / ' + (heatMode === 'force' ? 'Peak simulated estimated force: ' + forceText(vest.peakForce) + ' N' : 'Peak estimated wire coverage: ' + vest.peak + ' hits');
   const sessionHits = latestDetail?.hits || hits;
   const legacy = sessionHits.filter(hit => !hit.contact).length;
   const mismatch = sessionHits.filter(hit => hit.contact && !vest.matches(hit.contact)).length;
@@ -113,13 +110,11 @@ function replayControls() {
   getElement('replay-position').disabled = !available;
   getElement('replay-position').max = replay.total;
   getElement('replay-position').value = replay.active ? replay.count : replay.total;
-  getElement('replay-hint').textContent = !latestDetail?.session.ended_at ? 'End the session to replay its hits over 30 seconds.' : !replay.total ? 'This session has no hits to replay.' : '30 seconds total. Hits are evenly spaced, not played at their original timing. Stepping pauses playback.';
+  getElement('replay-hint').textContent = !latestDetail?.session.ended_at ? 'End session to replay' : !replay.total ? 'No hits to replay' : '';
   getElement('replay-progress').textContent = replay.active ? 'Hit ' + replay.count + ' / ' + replay.total + ' | ' + (replay.elapsed / 1000).toFixed(1) + ' / 30.0 s | ' + (replay.playing ? 'Playing' : 'Paused') : 'Full session view';
   getElement('replay-progress').dataset.position = replay.active ? replay.count : replay.total;
   getElement('replay-progress').dataset.playing = replay.playing;
   getElement('replay-progress').dataset.elapsed = replay.elapsed;
-  const current = replay.active && replay.count ? latestDetail?.hits[replay.count - 1] : null;
-  getElement('replay-current').textContent = current ? localTime.format(new Date(current.timestamp)) + ' | ' + forceText(current.force_n) + ' N simulated estimated force' + (!vest.matches(current.contact) ? ' | No compatible grid coordinates for this hit.' : '') : 'Session totals above always describe the complete saved session.';
 }
 
 function renderScene(fresh = []) {
@@ -171,7 +166,6 @@ function displayDetail(detail) {
   renderedId = selectedId;
   seenEvents = new Set(hits.map(hit => hit.event_id));
   getElement('selected-title').textContent = session.name + ' (#' + session.id + ')';
-  getElement('session-times').textContent = 'Started ' + localTime.format(new Date(session.started_at)) + (session.ended_at ? ' · Ended ' + localTime.format(new Date(session.ended_at)) : ' · Recording in progress');
   getElement('view-mode').textContent = session.ended_at ? 'SAVED SESSION' : 'LIVE SESSION';
   getElement('hit-count').textContent = session.hit_count;
   getElement('average-force').textContent = forceText(session.average_force_n);
@@ -240,7 +234,6 @@ async function poll(version) {
       if (version !== generation) return;
       getElement('udp-state').textContent = udp.state === 'not_started' ? 'Not started · launch with python app.py' : udp.state + ' · ' + udp.host + ':' + udp.port;
       for (const key of ['received', 'accepted', 'duplicate', 'invalid', 'inactive_session', 'database_failures']) getElement('udp-' + key).textContent = udp.counters[key];
-      getElement('udp-note').textContent = 'UDP counters since receiver start; excludes browser-generated hits and undelivered packets. In flight: ' + udp.in_flight + '. Unexpected processing failures: ' + udp.counters.processing_failures + '.';
       const sessions = await api('/api/sessions', 'GET', undefined, controller.signal);
       if (version !== generation) return;
       updateSessions(sessions);
@@ -254,18 +247,16 @@ async function poll(version) {
     }
     if (version !== generation) return;
     ready = true;
-    getElement('database-message').textContent = 'PostgreSQL connected · Displaying saved records';
+    getElement('database-message').textContent = '';
+    getElement('database-message').removeAttribute('title');
     document.querySelector('.connection').classList.remove('error');
-    getElement('poll-status').textContent = 'Live refresh · 250 ms';
-    if (getElement('action-message').textContent === 'Loading saved sessions…') getElement('action-message').textContent = 'Ready. Select a session to review its saved hits.';
   } catch (error) {
     if (version !== generation) return;
     ready = false;
     nextListAt = 0;
     delay = 2000;
-    getElement('database-message').textContent = error.name === 'AbortError' ? 'Connection timed out. Retrying…' : error.message;
+    getElement('database-message').textContent = 'Connection unavailable';
     document.querySelector('.connection').classList.add('error');
-    getElement('poll-status').textContent = 'Connection lost · displayed data may be stale';
   } finally {
     clearTimeout(timeout);
     if (version === generation) {
@@ -296,9 +287,10 @@ function selectSession(id) {
 async function action(work) {
   if (busy) return;
   busy = true;
+  getElement('action-message').textContent = '';
   controls();
   try { await work(); }
-  catch (error) { getElement('action-message').textContent = error.message; }
+  catch (error) { getElement('action-message').textContent = error instanceof TypeError ? 'Could not connect' : error.message; }
   finally { busy = false; controls(); restartPolling(true); }
 }
 
@@ -309,14 +301,14 @@ getElement('start-form').addEventListener('submit', event => {
     const session = await api('/api/sessions', 'POST', { name: getElement('session-name').value });
     active = session;
     selectSession(session.id);
-    getElement('action-message').textContent = 'Session started. Viewing the new session.';
+    getElement('action-message').textContent = '';
   });
 });
 getElement('end-session').addEventListener('click', () => action(async () => {
   if (!active) return;
   await api('/api/sessions/' + active.id + '/end', 'POST');
   active = null;
-  getElement('action-message').textContent = 'Recording ended. All hits remain saved.';
+  getElement('action-message').textContent = '';
 }));
 for (const mode of ['coverage', 'force']) getElement("mode-" + mode).addEventListener('click', () => {
   // switching colors should not restart the replay

@@ -53,6 +53,10 @@ async def verify_dashboard(app, base):
                     assert abs(average - sum(row["force_n"] for row in rows)/len(rows)) < .01
 
             await page.goto(base)
+            await expect(page.locator("footer")).to_have_count(0)
+            await expect(page.locator("#grid-summary")).to_have_count(0)
+            assert await page.locator(".stat p").evaluate_all("items => items.every(item => getComputedStyle(item).textAlign === 'center')")
+            assert await page.locator(".stat h3").evaluate_all("items => items.every(item => getComputedStyle(item).textAlign !== 'center')")
             await expect(page.locator("#start-session")).to_be_enabled()
             await expect(page.locator("#hit-count")).to_have_text("0")
             await page.locator("#session-name").fill("Saved wire session")
@@ -105,7 +109,7 @@ async def verify_dashboard(app, base):
             async def unavailable(route):
                 await route.fulfill(status=503, content_type="application/json", body='{"error":"Database temporarily unavailable"}')
             await page.route("**/api/sessions/*/hits", unavailable)
-            await expect(page.locator("#poll-status")).to_contain_text("may be stale")
+            await expect(page.locator("#database-message")).to_have_text("Connection unavailable")
             await expect(page.locator("#end-session")).to_be_disabled()
             await page.unroute("**/api/sessions/*/hits", unavailable)
             await page.locator("#check-connection").click()
@@ -188,7 +192,7 @@ async def verify_interactive(app, base):
                 async def click(x, y):
                     box = await sender.locator("#target-vest").bounding_box()
                     await sender.locator("#target-vest").click(position={"x": x/360*box["width"], "y": y/500*box["height"]})
-                    await expect(sender.locator("#send-message")).to_contain_text("Confirmed in session")
+                    await expect(sender.locator("#send-message")).to_have_text("Saved")
                     await expect(sender.locator("#repeat-hit")).to_be_enabled()
 
                 # Head is not a contact area and must not send a datagram.
@@ -329,7 +333,7 @@ async def verify_replay(app, base):
             await asyncio.sleep(.4)
             await expect(page.locator('#replay-progress')).to_have_attribute('data-playing', 'false')
             await page.locator('#end-session').click()
-            await expect(page.locator('#replay-hint')).to_contain_text('no hits')
+            await expect(page.locator('#replay-hint')).to_contain_text('No hits')
             await expect(page.locator('#replay-play')).to_be_disabled()
             with database.connect(app.config) as conn:
                 assert conn.execute('SELECT count(*) AS n FROM hits WHERE session_id=%s', (sid,)).fetchone()['n'] == 3

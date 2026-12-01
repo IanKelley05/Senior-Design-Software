@@ -13,7 +13,6 @@ const boot = crypto.randomUUID();
 function preview() {
   target.preview = target.contains(aim) ? target.footprint(aim,size) : null;
   target.draw();
-  if(target.preview) getElement('aim-label').textContent = 'Rows ' + target.preview.rows.join(', ') + ' · Columns ' + target.preview.columns.join(', ');
 }
 function controls() {
   getElement('target-vest').setAttribute('aria-disabled', String(!ready || busy));
@@ -25,11 +24,11 @@ async function status() {
     const response = await fetch('/api/status', {cache:'no-store',signal:AbortSignal.timeout(6000)});
     const data = await response.json();
     ready = response.ok && data.ready;
-    getElement('sender-status').textContent = data.message;
+    getElement('sender-status').textContent = ready ? '' : !data.udp ? 'Connection unavailable' : !data.active ? 'Start a session in the dashboard' : 'Receiver unavailable';
     getElement('target-session').textContent = data.active ? 'Recording into ' + data.active.name + ' (#' + data.active.id + ')' : 'No active session';
   } catch {
     ready = false;
-    getElement('sender-status').textContent = 'Simulator connection unavailable. Check both terminals.';
+    getElement('sender-status').textContent = 'Connection unavailable';
   }
   controls();
   setTimeout(status, 1500);
@@ -39,13 +38,12 @@ async function transmit(packet) {
   if(busy || !ready) return;
   busy = true;
   controls();
-  getElement('send-message').textContent='Sending simulated impact…';
+  getElement('send-message').textContent = 'Sending';
   try {
     const response=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(packet),signal:AbortSignal.timeout(7000)});
     const result=await response.json();
     if(!response.ok) throw new Error(result.error || 'Send failed');
-    getElement('send-message').textContent='Sent by UDP. Waiting for the main receiver to confirm…';
-    getElement('wire-message').textContent='Rows '+packet.rows.join(', ')+' · Columns '+packet.columns.join(', ')+' · '+packet.simulated_force_n+' N · One event';
+    getElement('send-message').textContent = 'Waiting for confirmation';
     target.setHits([{force_n:packet.simulated_force_n,contact:{rows:packet.rows,columns:packet.columns,grid_rows:grid.rows,grid_columns:grid.columns}}]);
     // sent does not mean saved so check with the main app
     let confirmed=false;
@@ -56,13 +54,13 @@ async function transmit(packet) {
       const saved=await receipt.json();
       if(saved.found){
         confirmed=true;
-        getElement('send-message').textContent='Confirmed in session #'+saved.hit.session_id+'. One saved hit; repeating this packet does not add another.';
+        getElement('send-message').textContent='Saved';
         break;
       }
     }
-    if(!confirmed) getElement('send-message').textContent='Sent, but not confirmed. Check the main session and receiver counters. Repeat the same packet to retry.';
+    if(!confirmed) getElement('send-message').textContent='Not confirmed. Retry packet.';
   } catch (error) {
-    getElement('send-message').textContent = error.message;
+    getElement('send-message').textContent = error instanceof TypeError ? 'Could not send hit' : error.message;
   } finally {
     busy = false;
     controls();

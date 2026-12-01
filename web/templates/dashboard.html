@@ -11,36 +11,35 @@
 </head>
 <body>
 <main>
-  <header><div class="brand"><span class="brand-mark">R</span><div><h1>RHIT <span>Training dashboard</span></h1><p>Reverse Haptic Integrated Trainer · Purdue Senior Design</p></div></div>
-    <span class="badge">LOCAL DEMO · SIMULATED DATA</span></header>
-  <div class="connection"><span id="database-message" role="status">{{ database.message }}</span><button class="quiet" id="check-connection">Refresh</button></div>
+  <header><div class="brand"><span class="brand-mark">R</span><div><h1>RHIT <span>Training dashboard</span></h1></div></div>
+    <a class="quiet" href="{{ simulator_url }}" target="_blank" rel="noopener">Open simulator</a></header>
+  <div class="connection"><span id="database-message" role="status" title="{{ database.message }}">{{ "" if database.available else "Database offline" }}</span><button class="quiet" id="check-connection">Refresh</button></div>
   <section class="panel session-controls" aria-label="Session controls">
-    <div><p class="eyebrow">RECORDING</p><p id="active-session">Checking active session…</p>
+    <div><p id="active-session">Checking active session…</p>
       <form id="start-form"><label class="sr-only" for="session-name">New session name</label>
         <input id="session-name" required maxlength="100" placeholder="Name your training session">
         <button id="start-session" disabled>Start Session</button><button id="end-session" type="button" class="secondary" disabled>End Session</button></form></div>
     <div class="session-picker"><label for="saved-sessions">VIEW SAVED SESSION</label><select id="saved-sessions"><option value="">Loading sessions…</option></select>
       <button class="quiet" id="view-active" disabled>View active session</button></div>
   </section>
-  <p id="action-message" role="status" aria-live="polite">Loading saved sessions…</p>
-  <div class="view-heading"><div><p class="eyebrow">VIEWING</p><h2 id="selected-title">No session selected</h2><p id="session-times"></p></div>
+  <p id="action-message" role="status" aria-live="polite"></p>
+  <div class="view-heading"><div><h2 id="selected-title">No session selected</h2></div>
     <span id="view-mode" class="badge">Waiting for data</span></div>
   <div class="stats">
-    <section class="panel stat"><h3>Total hits</h3><p id="hit-count">0</p><span>Saved in the selected session</span></section>
-    <section class="panel stat"><h3>Average simulated estimated force</h3><p><span id="average-force">—</span> <small>N</small></p><span>From saved simulator values</span></section>
-    <section class="panel stat"><h3>Maximum simulated estimated force</h3><p><span id="maximum-force">—</span> <small>N</small></p><span>From saved simulator values</span></section>
+    <section class="panel stat"><h3>Total hits</h3><p id="hit-count">0</p></section>
+    <section class="panel stat"><h3>Average simulated estimated force</h3><p><span id="average-force">—</span> <small>N</small></p></section>
+    <section class="panel stat"><h3>Maximum simulated estimated force</h3><p><span id="maximum-force">—</span> <small>N</small></p></section>
   </div>
   <div class="layout">
     <section class="panel heatmap-panel" aria-labelledby="heatmap-title">
-      <div class="section-title"><div><p class="eyebrow">IMPACT DISTRIBUTION</p><h2 id="heatmap-title">Vest heatmap</h2></div><span class="subtle">FRONT · TEMPORARY LAYOUT</span></div>
+      <div class="section-title"><div><h2 id="heatmap-title">Vest heatmap</h2></div></div>
       <div class="heat-controls" role="group" aria-label="Heatmap metric">
         <button id="mode-coverage" type="button" aria-pressed="true">Coverage</button>
         <button id="mode-force" type="button" aria-pressed="false">Force</button>
       </div>
-      <p id="heat-description" class="caption">Coverage: how often each area was hit.</p>
-      <section class="replay-panel" aria-labelledby="replay-title">
+            <section class="replay-panel" aria-labelledby="replay-title">
         <h3 id="replay-title">Session replay</h3>
-        <p id="replay-hint" class="caption">End the session to replay its hits over 30 seconds.</p>
+        <p id="replay-hint" class="caption">End session to replay</p>
         <div class="replay-buttons">
           <button id="replay-play" type="button" disabled>Play</button>
           <button id="replay-back" class="secondary" type="button" disabled>Previous hit</button>
@@ -51,23 +50,18 @@
         <label for="replay-position" class="sr-only">Replay hit position</label>
         <input id="replay-position" type="range" min="0" max="0" value="0" step="1" disabled>
         <p id="replay-progress" class="caption">Full session view</p>
-        <p id="replay-current" class="caption">Session totals above always describe the complete saved session.</p>
-      </section>
+              </section>
       <div class="continuous-vest"><canvas id="vest" role="img" aria-label="Vest wire contact heatmap"></canvas></div>
       <div class="legend" aria-label="Heatmap scale"><span><i class="zero-swatch"></i> <span id="legend-zero">0 hits</span></span><div><div class="legend-gradient"></div><div class="legend-labels"><span id="legend-low">Lower coverage</span><span id="legend-high">0 hits</span></div></div></div>
-      <p id="grid-summary" class="caption">No spatial hits recorded.</p>
-      <p class="caption">{{ grid.columns }} columns &times; {{ grid.rows }} rows &middot; Scale uses the full selected session and stays fixed during replay. One footprint counts as one hit.</p>
-      <p class="caption">Row/column combinations estimate an area; the exact contact intersections are not yet known.</p>
       <p id="unmapped-regions" class="warning" hidden></p>
     </section>
     <section class="panel history" aria-labelledby="history-title">
-      <div class="section-title"><div><p class="eyebrow">SELECTED SESSION</p><h2 id="history-title">Recent hits</h2></div><span id="history-count" class="subtle">0 records</span></div>
-      <p class="caption">Newest first · timestamps in your local timezone. During replay, the current hit is outlined and upcoming hits are dimmed.</p>
+      <div class="section-title"><div><h2 id="history-title">Recent hits</h2></div><span id="history-count" class="subtle">0 records</span></div>
       <div class="table-scroll"><table><thead><tr><th>Timestamp</th><th>Contact wires</th><th>Simulated estimated<br>force (N)</th></tr></thead><tbody id="hit-rows"></tbody></table></div>
       <p id="empty-hits" class="empty">No hits recorded.</p>
     </section>
   </div>
-  <section class="panel udp-monitor" aria-labelledby="udp-heading">
+  <details class="panel udp-monitor"><summary>Receiver details</summary>
     <div class="section-title"><h2 id="udp-heading">UDP receiver</h2><span id="udp-state" class="subtle">Checking receiver…</span></div>
     <dl class="udp-counts">
       <div><dt>Received</dt><dd id="udp-received">0</dd></div>
@@ -76,10 +70,8 @@
       <div><dt>Invalid</dt><dd id="udp-invalid">0</dd></div>
       <div><dt>Inactive session</dt><dd id="udp-inactive_session">0</dd></div>
       <div><dt>Database failures</dt><dd id="udp-database_failures">0</dd></div>
-    </dl><p class="caption" id="udp-note">UDP counters cover this receiver process only, not browser-generated hits or undelivered network packets.</p>
-  </section>
-  <section class="panel simulator"><h2>Interactive glove simulator</h2><p class="caption">In a second terminal, run <code>python simulator_web.py</code> and open <a href="{{ simulator_url }}" target="_blank" rel="noopener">the simulator website</a>. Choose force on the left, footprint size on the right, then click the vest. Start a recording session here first.</p></section>
-  <footer><span>RHIT · Ian Kelley, Aiden Reittinger, Seth Mowery &amp; Joseph Schelb</span><span id="poll-status">Connecting…</span></footer>
+    </dl>
+  </details>
 </main>
 </body>
 </html>
