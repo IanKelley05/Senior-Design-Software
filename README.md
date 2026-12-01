@@ -46,38 +46,18 @@ arrow keys to aim, then Enter/Space to hit. Ctrl+C stops each terminal's server.
 
 ## Heatmaps and replay
 
-The vest uses 12 columns and 10 rows of copper wire. `rhit/vest.json` is the
-single geometry and footprint configuration for both websites. Rows run top to
-bottom; columns run left to right in the front view. Confirm the physical layout
-and electrical mapping with the hardware team before connecting real devices.
+Coverage counts hits per potential wire crossing. Force shows the highest
+simulated estimated glove force covering each crossing. One footprint is one hit.
+`rhit/vest.json` defines the shared wire layout and footprint sizes.
 
-- **Coverage:** how many hits covered each potential wire crossing.
-- **Force:** the maximum simulated estimated glove force covering each crossing.
-- One click is one hit, regardless of footprint size. Force is supplied separately;
-  it is not calculated from size or acceleration, and the map does not measure pressure.
-- Saved-session selection keeps old recordings separate from active recording.
-- After ending a session, **Play/Pause** runs a cumulative 30-second replay.
-  **Previous/Next hit**, the slider, and **Restart** pause at an exact hit.
-  **Full session** returns to the complete map. Modes can change during playback.
-- Each hit gets `30 / hit_count` seconds, with the first visible immediately.
-  Pauses are excluded; hiding the tab pauses playback. Dense sessions can reveal
-  several hits per frame, but every hit remains individually steppable.
-- Replay colors use the full session's scale. Statistic cards show the full session;
-  the white footprint and outlined history row identify the current replay hit.
-- Empty sessions disable replay. Legacy region-only hits remain in totals/history
-  without invented spatial coordinates. Replay never changes stored records.
+End a session to replay it over 30 seconds. Play and pause or step one hit at a
+time. Both heatmap modes work during replay. Totals always describe the full
+session. Saved-session selection stays separate from active recording.
 
-PostgreSQL enforces one active session and unique event identities. Repeating an
-identical packet does not add a hit. A hit is accepted only after its write commits.
-The dashboard polls approximately every 250 ms; UDP reception runs independently.
-
-**Check persistence:** record hits, end the session, note its total, stop/restart
-`app.py`, reload the dashboard, and select the saved session. Its heatmap, history
-and statistics should match.
-
-See [protocol.md](support/protocol.md) for current/legacy packet examples, validation,
-wire-coordinate assumptions, counters and storage details. This is a temporary
-complete-hit demo protocol; real glove and vest messages may arrive separately.
+To check persistence record hits then restart the app and select that session.
+Its heatmap and totals should match. See [protocol.md](support/protocol.md) for
+packet fields and wire assumptions. This demo does not calculate force from
+acceleration or identify exact electrical intersections.
 
 ## PostgreSQL on this laptop
 
@@ -136,31 +116,12 @@ spaces or `#`. Run `init-db`, then the two server commands above. Database outag
 produce helpful messages and disable recording; no fallback in-memory storage
 pretends to save hits.
 
-## Configuration and receiver lifecycle
+## Settings
 
-- `APP_HOST`, `APP_PORT`: main app, default `127.0.0.1:5000`.
-- `UDP_HOST`, `UDP_PORT`: main UDP bind, default `127.0.0.1:5005`.
-- `SIMULATOR_HOST`, `SIMULATOR_PORT`: sender site, default `127.0.0.1:5001`.
-- `MAIN_APP_URL`: sender's read-only status/receipt target; default main URL above.
-- `UDP_TARGET_HOST`: sender's UDP destination, default `127.0.0.1`.
-- `PG*`: PostgreSQL connection settings.
-- `HIT_FUTURE_TOLERANCE_SECONDS`: allowed clock lead, default 5 seconds.
-- `VEST_REGIONS`: legacy v1 inputs only; new geometry is in `rhit/vest.json`.
-
-Process environment variables override `.env`. Importing the app and running
-`init-db` do not start UDP. Use `python app.py` to run one exclusive receiver;
-Flask's reloader and multiple web workers are disabled for this local demo.
-Keep the unauthenticated demo on loopback. For LAN testing, `0.0.0.0` is a bind
-address, never a sender destination. Restart both apps after configuration changes.
-
-## Receiver counters
-
-`GET /api/udp` and the dashboard show received, accepted, duplicate, invalid,
-inactive-session and database-failure counts, plus in-flight/internal errors.
-These reset with the receiver; saved sessions do not. They cover datagrams read
-from the socket, not network/OS-buffer drops. UDP has no transport acknowledgement
-and no packet-loss guarantee. The interactive sender separately reads back the
-stable event ID to confirm storage; an uncertain retry uses the identical packet.
+See `support/.env.example` for all settings. Main defaults are port 5000 for the
+dashboard and port 5001 for the simulator and port 5005 for UDP. This laptop's
+PostgreSQL port is 55432. Process environment variables override `.env`.
+Keep this local demo on loopback. Restart both apps after settings change.
 
 ## Verification
 
@@ -209,49 +170,22 @@ and update database tables. `requirements.txt` lists the Python libraries the
 app needs; `requirements-dev.txt` adds browser testing tools. `.env.example`
 is a blank settings template for a fresh checkout. These files are used for setup.
 
-The hidden local files have separate jobs and stay out of GitHub:
+Local files are ignored by Git: `.env` holds connection settings and `.venv/`
+holds Python packages. `.local/` holds PostgreSQL and saved recordings plus logs
+and screenshots. Python may recreate `__pycache__/` folders when it runs.
 
-- `.env` holds this laptop's database connection settings and credentials.
-- `.venv/` contains the Python environment used by the launch commands.
-- `.local/postgres/` contains PostgreSQL programs and `.local/data/` holds saved
-  sessions and hits. Other `.local/` files include logs and test screenshots.
-- `__pycache__/` folders are generated Python caches. They can be removed but
-  Python may recreate them when the app runs.
-- `.git/` stores Git history. `AGENTS.md` is the single repository workflow guide.
+## Main code
 
-Only the SQL migrations are tracked in Git. The running PostgreSQL installation
-and its data remain in their existing local paths so recordings keep working.
+- `app.py` starts Flask and UDP reception
+- `simulator_web.py` starts the interactive sender
+- `rhit/` handles routes and validation and PostgreSQL storage
+- `web/static/app.js` handles session controls and polling
+- `web/static/session-view.js` displays one session and connects replay controls
+- `web/static/vest.js` draws the vest and hit outlines
+- `web/static/heatmap.js` blends grid values into colors
+- `web/static/replay.js` tracks the 30 second replay clock
+- `web/static/simulator.js` turns clicks into hit packets
 
-## Files and endpoints
-
-| File | Responsibility |
-| --- | --- |
-| `app.py` | Launch the dashboard and its single UDP receiver. |
-| `rhit/__init__.py` | Flask configuration, dashboard and HTTP API routes. |
-| `rhit/processing.py` | Grid loading, packet normalization and shared hit validation. |
-| `rhit/reception.py` | Background UDP reception and packet counters. |
-| `rhit/database.py` | Session/hit transactions, queries and migration command. |
-| `simulator_web.py` | Interactive sender website and UDP sending. |
-| `rhit/vest.json` | One shared definition of wire geometry and footprint sizes. |
-| `web/static/vest.js` | Shared heatmap renderer and 30-second replay clock. |
-| `web/static/app.js`, `web/static/simulator.js` | Each website's controls and polling. |
-| `web/static/style.css`, `web/templates/` | Shared styles and the two page templates. |
-| `support/postgres/` | Two versioned SQL migrations, retained for existing recordings. |
-| `tests/` | Core, PostgreSQL and browser verification. |
-| `support/protocol.md` | Current wire-grid packets and legacy protocol reference. |
-
-The code is grouped by responsibility rather than split into small helper files.
-The simulator only runs the interactive website. Packet fixtures and invalid
-input checks live in the tests.
-Saved sessions and migration history are preserved. The obsolete terminal sender
-and its browser scenario have been removed. Core tests still check invalid packets
-and duplicate delivery while the interactive browser test checks the real UDP path.
-No database migration is needed for this cleanup.
-
-Main API: `GET /api/status`, `GET /api/udp`, `GET/POST /api/sessions`,
-`POST /api/sessions/<id>/end`, `GET/POST /api/sessions/<id>/hits`, and
-`GET /api/events/<event_uuid>` (read-only confirmation). Normalized spatial HTTP
-hits contain `event_id`, `timestamp`, `contact: {rows, columns}`, and `force_n`.
-The sender website exposes its own `/api/status`, `/api/send` and receipt proxy.
-All storage remains in the main application; the sender never queries or writes
-PostgreSQL directly.
+Each runtime code file is under 200 lines. The tests remain grouped by subject
+instead of being split just to meet a line limit. No framework or build step is
+needed. Sessions and saved hits are unchanged.

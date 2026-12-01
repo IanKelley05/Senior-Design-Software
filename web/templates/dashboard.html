@@ -6,7 +6,10 @@
   <title>RHIT | Training dashboard</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script id="vest-config" type="application/json">{{ grid|tojson }}</script>
+  <script defer src="{{ url_for('static', filename='heatmap.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='replay.js') }}"></script>
   <script defer src="{{ url_for('static', filename='vest.js') }}"></script>
+  <script defer src="{{ url_for('static', filename='session-view.js') }}"></script>
   <script defer src="{{ url_for('static', filename='app.js') }}"></script>
 </head>
 <body>

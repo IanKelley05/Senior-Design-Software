@@ -1,7 +1,7 @@
 // both pages use this to draw the vest
 // hits become grid values then colors then a picture on the canvas
 class RhitVest {
-  // 1 set up the canvas and load the vest outline
+  // set up the canvas and load the vest outline
   constructor(canvas, grid) {
     this.canvas = canvas;
     this.grid = grid;
@@ -21,7 +21,7 @@ class RhitVest {
     this.setHits([]);
   }
 
-  // 2 turn a mouse click into a position on the vest
+  // turn a mouse click into a position on the vest
   point(event) {
     const rect = this.canvas.getBoundingClientRect();
     return { x: (event.clientX - rect.left) * this.grid.width / rect.width,
@@ -51,7 +51,7 @@ class RhitVest {
     return contact && contact.grid_rows === this.grid.rows && contact.grid_columns === this.grid.columns;
   }
 
-  // 3 build tables for coverage and the strongest force
+  // build tables for coverage and the strongest force
   static fields(hits, grid) {
     const mapped = hits.filter(hit => hit.contact && hit.contact.grid_rows === grid.rows && hit.contact.grid_columns === grid.columns);
     const counts = Array.from({length: grid.rows}, () => Array(grid.columns).fill(0));
@@ -70,7 +70,7 @@ class RhitVest {
     return {mapped, counts, forces, peak: Math.max(0, ...counts.flat()), peakForce: Math.max(0, ...forces.flat())};
   }
 
-  // 4 choose the mode and queue the new hit flashes
+  // choose the mode and queue the new hit flashes
   setHits(hits, fresh = [], options = {}) {
     const grid = this.grid;
     const fields = RhitVest.fields(hits, grid);
@@ -89,7 +89,7 @@ class RhitVest {
     this.canvas.dataset.heatMode = this.mode;
     this.canvas.dataset.scaleMaximum = this.scaleMaximum;
     this.canvas.setAttribute('aria-label', this.contacts.length + ' spatial hits. ' + (this.mode === 'force' ? 'Peak simulated estimated force: ' + this.peakForce + ' N.' : 'Peak estimated wire coverage: ' + this.peak + ' hits.') + ' Faint lines show ' + grid.columns + ' columns and ' + grid.rows + ' rows.');
-    this.buildHeat();
+    paintHeatmap(this.surface, grid, this.values, this.scaleMaximum);
     for (const hit of fresh) {
       if (this.matches(hit.contact)) {
         this.pulses.push({contact: hit.contact, at: performance.now()});
@@ -102,54 +102,7 @@ class RhitVest {
     this.setHits([]);
   }
 
-  // 5 turn grid values into colored pixels
-  buildHeat() {
-    const grid = this.grid;
-    const bounds = grid.bounds;
-    const ctx = this.surface.getContext('2d');
-    const width = this.surface.width;
-    const height = this.surface.height;
-    const image = ctx.createImageData(width, height);
-    const sample = (r,c) => this.values[r]?.[c] || 0;
-    if (this.scaleMaximum) {
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          // find the four wire crossings surrounding this pixel
-          const gridX = (x * 2 - bounds.x) / bounds.width * grid.columns - 0.5;
-          const gridY = (y * 2 - bounds.y) / bounds.height * grid.rows - 0.5;
-          const column = Math.floor(gridX);
-          const row = Math.floor(gridY);
-          const across = gridX - column;
-          const down = gridY - row;
-
-          // blend nearby values so we do not get hard square edges
-          const value =
-            sample(row, column) * (1 - across) * (1 - down) +
-            sample(row, column + 1) * across * (1 - down) +
-            sample(row + 1, column) * (1 - across) * down +
-            sample(row + 1, column + 1) * across * down;
-          if (value <= 0) continue;
-
-          // blue is low then yellow then red near the session maximum
-          const intensity = Math.min(1, value / this.scaleMaximum);
-          const colors = [[38, 139, 168], [255, 196, 98], [255, 91, 70]];
-          const colorIndex = intensity < 0.5 ? 0 : 1;
-          const blend = intensity < 0.5 ? intensity * 2 : (intensity - 0.5) * 2;
-
-          // each pixel stores red green blue and transparency
-          const offset = (y * width + x) * 4;
-          for (let channel = 0; channel < 3; channel++) {
-            image.data[offset + channel] = colors[colorIndex][channel] +
-              blend * (colors[colorIndex + 1][channel] - colors[colorIndex][channel]);
-          }
-          image.data[offset + 3] = Math.min(1, intensity * 1.5) * 240;
-        }
-      }
-    }
-    ctx.putImageData(image,0,0);
-  }
-
-  // 6 outline the estimated contact area
+  // outline the estimated contact area
   drawContact(ctx, contact, alpha=1) {
     const grid = this.grid;
     const bounds = grid.bounds;
@@ -164,7 +117,7 @@ class RhitVest {
     ctx.stroke();
   }
 
-  // 7 draw the dummy then the colors then the wires and hit outlines
+  // draw the dummy then the colors then the wires and hit outlines
   draw() {
     const ctx = this.ctx;
     const grid = this.grid;
@@ -228,61 +181,3 @@ class RhitVest {
   }
 }
 globalThis.RhitVest=RhitVest;
-
-
-// 8 replay timing is separate from the drawing code
-// spread all the hits across thirty seconds
-// count tells us how many hits to show so far
-class RhitReplay {
-  constructor(total = 0) { this.reset(total); }
-  reset(total) {
-    this.total = total;
-    this.duration = 30000;
-    this.elapsed = 0;
-    this.count = 0;
-    this.active = false;
-    this.playing = false;
-    this.lastTime = null;
-  }
-  play(now) {
-    if (!this.total || this.playing) return;
-    if (this.elapsed >= this.duration) this.seek(0);
-    this.active = true;
-    this.playing = true;
-    this.count = Math.max(1, this.count);
-    this.lastTime = now;
-  }
-
-  // only add playing time so pauses do not skip ahead
-  tick(now) {
-    if (!this.playing) return;
-    this.elapsed = Math.min(this.duration, this.elapsed + Math.max(0, now - this.lastTime));
-    this.lastTime = now;
-    // each hit gets an equal slice of the thirty second timeline
-    this.count = Math.min(this.total, Math.floor(this.elapsed / this.duration * this.total) + 1);
-    if (this.elapsed >= this.duration) {
-      this.playing = false;
-      this.lastTime = null;
-    }
-  }
-  pause(now) {
-    this.tick(now);
-    this.playing = false;
-    this.lastTime = null;
-  }
-
-  // stepping and dragging both pause on an exact hit
-  seek(count) {
-    this.active = true;
-    this.playing = false;
-    this.lastTime = null;
-    this.count = Math.max(0, Math.min(this.total, Math.trunc(count)));
-    this.elapsed = this.total ? Math.max(0, this.count - 1) / this.total * this.duration : 0;
-  }
-  step(direction) {
-    const count = this.active ? this.count : (direction < 0 ? this.total : 0);
-    this.seek(count + direction);
-  }
-  overview() { this.reset(this.total); }
-}
-globalThis.RhitReplay = RhitReplay;

@@ -1,17 +1,9 @@
-// keep the session we are viewing separate from the one recording hits
-function getElement(id) {
-  return document.getElementById(id);
-}
-// 1 settings and the session we are viewing
+// this file handles sessions and polling while SessionView draws the page
 const POLL_MS = 250;
 const LIST_MS = 2000;
-const grid = JSON.parse(getElement('vest-config').textContent);
-const vest = new RhitVest(getElement('vest'), grid);
+const view = new SessionView(JSON.parse(getElement('vest-config').textContent));
 let active = null;
 let selectedId = '';
-let renderedId = '';
-let seenEvents = new Set();
-let lastSignature = '';
 let busy = false;
 let ready = false;
 let generation = 0;
@@ -19,14 +11,6 @@ let timer;
 let pollController;
 let nextListAt = 0;
 let listSignature = '';
-let latestDetail = null;
-let heatMode = 'coverage';
-let fullFields = RhitVest.fields([], grid);
-const replay = new RhitReplay();
-let replayFrame = null;
-let paintedCount = -1;
-const localTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 });
-const forceText = value => value === null ? '—' : new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
 
 // send a request to flask and read the json reply
 async function api(path, method = 'GET', data, signal) {
@@ -52,156 +36,6 @@ function recordingLabel() {
   controls();
 }
 
-// 2 clear the old view before loading another session
-function resetView() {
-  cancelAnimationFrame(replayFrame);
-  replayFrame = null;
-  latestDetail = null;
-  replay.reset(0);
-  fullFields = RhitVest.fields([], grid);
-  vest.preview = null;
-  paintedCount = -1;
-  renderedId = '';
-  seenEvents = new Set();
-  lastSignature = '';
-  vest.clear();
-  getElement('selected-title').textContent = selectedId ? 'Loading selected session…' : 'No session selected';
-  getElement('view-mode').textContent = selectedId ? 'Loading' : 'No saved sessions';
-  getElement('hit-count').textContent = selectedId ? '—' : '0';
-  getElement('average-force').textContent = '—';
-  getElement('maximum-force').textContent = '—';
-  getElement('hit-rows').replaceChildren();
-  getElement('empty-hits').hidden = false;
-  getElement('empty-hits').textContent = selectedId ? 'Loading saved hits…' : 'No hits recorded. Start a session to begin.';
-  getElement('history-count').textContent = '0 records';
-  paintHeat([], []);
-  replayControls();
-}
-
-// 3 update the heatmap and legend
-function paintHeat(hits, fresh) {
-  const maximum = heatMode === 'force' ? fullFields.peakForce : fullFields.peak;
-  vest.setHits(hits, fresh, {mode: heatMode, scaleMaximum: maximum});
-  getElement('mode-coverage').setAttribute('aria-pressed', String(heatMode === 'coverage'));
-  getElement('mode-force').setAttribute('aria-pressed', String(heatMode === 'force'));
-  getElement('legend-zero').textContent = heatMode === 'force' ? '0 N / no force' : '0 hits';
-  getElement('legend-low').textContent = heatMode === 'force' ? 'Lower force' : 'Lower coverage';
-  getElement('legend-high').textContent = forceText(maximum) + (heatMode === 'force' ? ' N' : ' hits');
-  const sessionHits = latestDetail?.hits || hits;
-  const legacy = sessionHits.filter(hit => !hit.contact).length;
-  const mismatch = sessionHits.filter(hit => hit.contact && !vest.matches(hit.contact)).length;
-  getElement('unmapped-regions').hidden = !legacy && !mismatch;
-  getElement('unmapped-regions').textContent = (legacy ? legacy + ' legacy region-only hits have no wire coordinates. ' : '') + (mismatch ? mismatch + ' hits use a different grid size. ' : '') + 'These remain in totals and history but are not assigned invented positions on this heatmap.';
-}
-
-// 4 replay uses saved hits without changing the database
-function replayAvailable() {
-  return Boolean(latestDetail?.session.ended_at && latestDetail.hits.length);
-}
-
-function replayControls() {
-  const available = replayAvailable();
-  getElement('replay-play').disabled = !available;
-  getElement('replay-play').textContent = replay.playing ? 'Pause' : (replay.elapsed >= replay.duration ? 'Play again' : 'Play');
-  getElement('replay-back').disabled = !available || (replay.active && replay.count === 0);
-  getElement('replay-next').disabled = !available || (replay.active && replay.count === replay.total);
-  getElement('replay-restart').disabled = !available;
-  getElement('replay-overview').disabled = !available || !replay.active;
-  getElement('replay-position').disabled = !available;
-  getElement('replay-position').max = replay.total;
-  getElement('replay-position').value = replay.active ? replay.count : replay.total;
-  getElement('replay-hint').textContent = !latestDetail?.session.ended_at ? 'End session to replay' : !replay.total ? 'No hits to replay' : '';
-  getElement('replay-progress').textContent = replay.active ? 'Hit ' + replay.count + ' / ' + replay.total + ' | ' + (replay.elapsed / 1000).toFixed(1) + ' / 30.0 s | ' + (replay.playing ? 'Playing' : 'Paused') : 'Full session view';
-  getElement('replay-progress').dataset.position = replay.active ? replay.count : replay.total;
-  getElement('replay-progress').dataset.playing = replay.playing;
-  getElement('replay-progress').dataset.elapsed = replay.elapsed;
-}
-
-function renderScene(fresh = []) {
-  const hits = latestDetail?.hits || [];
-  // replay only draws the hits we have reached so far
-  const shown = replay.active ? hits.slice(0, replay.count) : hits;
-  const current = replay.active && replay.count ? hits[replay.count - 1] : null;
-  vest.preview = current && vest.matches(current.contact) ? current.contact : null;
-  paintHeat(shown, replay.active ? [] : fresh);
-  paintedCount = replay.count;
-  const revealed = new Set(shown.map(hit => hit.event_id));
-  for (const row of getElement('hit-rows').children) {
-    row.classList.toggle('replay-current', Boolean(current && row.dataset.eventId === current.event_id));
-    row.classList.toggle('replay-future', replay.active && !revealed.has(row.dataset.eventId));
-  }
-  replayControls();
-}
-
-function animateReplay(now) {
-  replayFrame = null;
-  replay.tick(now);
-  if (paintedCount !== replay.count) renderScene();
-  else replayControls();
-  if (replay.playing) replayFrame = requestAnimationFrame(animateReplay);
-}
-
-function pauseReplay() {
-  replay.pause(performance.now());
-  cancelAnimationFrame(replayFrame);
-  replayFrame = null;
-  renderScene();
-}
-
-function seekReplay(count) {
-  cancelAnimationFrame(replayFrame);
-  replayFrame = null;
-  replay.seek(count);
-  vest.pulses = [];
-  renderScene();
-}
-
-// 5 update the totals and hit history from the database reply
-function displayDetail(detail) {
-  if (String(detail.session.id) !== selectedId) return;
-  const { session, hits } = detail;
-  latestDetail = detail;
-  const sameSession = renderedId === selectedId;
-  const newHits = sameSession ? hits.filter(hit => !seenEvents.has(hit.event_id)) : [];
-  renderedId = selectedId;
-  seenEvents = new Set(hits.map(hit => hit.event_id));
-  getElement('selected-title').textContent = session.name + ' (#' + session.id + ')';
-  getElement('view-mode').textContent = session.ended_at ? 'SAVED SESSION' : 'LIVE SESSION';
-  getElement('hit-count').textContent = session.hit_count;
-  getElement('average-force').textContent = forceText(session.average_force_n);
-  getElement('maximum-force').textContent = forceText(session.max_force_n);
-  // viewing an old session should not change which session is recording
-  if (!session.ended_at) active = session;
-  else if (active && active.id === session.id) active = null;
-  recordingLabel();
-  // event ids tell us whether we need to rebuild the table
-  const signature = selectedId + ':' + hits.map(hit => hit.event_id).join(',');
-  if (signature !== lastSignature) {
-    lastSignature = signature;
-    fullFields = RhitVest.fields(hits, grid);
-    cancelAnimationFrame(replayFrame);
-    replayFrame = null;
-    replay.reset(hits.length);
-    getElement('hit-rows').replaceChildren();
-    for (const hit of [...hits].reverse()) {
-      const row = document.createElement('tr');
-      row.dataset.eventId = hit.event_id;
-      for (const value of [localTime.format(new Date(hit.timestamp)), hit.contact ? 'R ' + hit.contact.rows.join(',') + ' / C ' + hit.contact.columns.join(',') : 'Legacy: ' + hit.region, forceText(hit.force_n)]) {
-        const cell = document.createElement('td');
-        cell.textContent = value;
-        row.append(cell);
-      }
-      row.firstChild.title = hit.timestamp;
-      getElement('hit-rows').append(row);
-    }
-    getElement('empty-hits').hidden = hits.length > 0;
-    getElement('empty-hits').textContent = 'No hits recorded in this session.';
-    getElement('history-count').textContent = hits.length + (hits.length === 1 ? ' record' : ' records');
-    renderScene(newHits);
-  }
-  replayControls();
-}
-
 function updateSessions(sessions) {
   active = sessions.find(session => !session.ended_at) || null;
   const signature = JSON.stringify(sessions.map(s => [s.id, s.name, s.ended_at]));
@@ -213,13 +47,13 @@ function updateSessions(sessions) {
   }
   if (!selectedId && sessions.length) {
     selectedId = String(active?.id || sessions[0].id);
-    resetView();
+    view.clear(Boolean(selectedId));
   }
   getElement('saved-sessions').value = selectedId;
   recordingLabel();
 }
 
-// 6 ask flask for fresh data without reloading the page
+// ask flask for fresh data without reloading the page
 // wait for each request so slow replies do not pile up
 async function poll(version) {
   const started = performance.now();
@@ -243,7 +77,11 @@ async function poll(version) {
     if (requestedId) {
       const detail = await api('/api/sessions/' + requestedId + '/hits', 'GET', undefined, controller.signal);
       if (version !== generation || requestedId !== selectedId) return;
-      displayDetail(detail);
+      // an old session view must never become the recording target
+      if (!detail.session.ended_at) active = detail.session;
+      else if (active?.id === detail.session.id) active = null;
+      recordingLabel();
+      view.show(detail);
     }
     if (version !== generation) return;
     ready = true;
@@ -279,7 +117,7 @@ function restartPolling(refreshList = false) {
 function selectSession(id) {
   selectedId = String(id);
   getElement('saved-sessions').value = selectedId;
-  resetView();
+  view.clear(Boolean(selectedId));
   controls();
   restartPolling();
 }
@@ -294,56 +132,25 @@ async function action(work) {
   finally { busy = false; controls(); restartPolling(true); }
 }
 
-// 7 hook up the buttons to the functions above
+// hook up the buttons to the functions above
 getElement('start-form').addEventListener('submit', event => {
   event.preventDefault();
   action(async () => {
     const session = await api('/api/sessions', 'POST', { name: getElement('session-name').value });
     active = session;
     selectSession(session.id);
-    getElement('action-message').textContent = '';
   });
 });
 getElement('end-session').addEventListener('click', () => action(async () => {
   if (!active) return;
   await api('/api/sessions/' + active.id + '/end', 'POST');
   active = null;
-  getElement('action-message').textContent = '';
 }));
-for (const mode of ['coverage', 'force']) getElement("mode-" + mode).addEventListener('click', () => {
-  // switching colors should not restart the replay
-  heatMode = mode;
-  renderScene();
-});
-getElement('replay-play').addEventListener('click', () => {
-  if (!replayAvailable()) return;
-  if (replay.playing) { pauseReplay(); return; }
-  vest.pulses = [];
-  replay.play(performance.now());
-  renderScene();
-  replayFrame = requestAnimationFrame(animateReplay);
-});
-getElement('replay-back').addEventListener('click', () => {
-  if (replayAvailable()) seekReplay((replay.active ? replay.count : replay.total) - 1);
-});
-getElement('replay-next').addEventListener('click', () => {
-  if (replayAvailable()) seekReplay((replay.active ? replay.count : 0) + 1);
-});
-getElement('replay-restart').addEventListener('click', () => { if (replayAvailable()) seekReplay(0); });
-getElement('replay-position').addEventListener('input', () => { if (replayAvailable()) seekReplay(Number(getElement('replay-position').value)); });
-getElement('replay-overview').addEventListener('click', () => {
-  cancelAnimationFrame(replayFrame);
-  replayFrame = null;
-  replay.overview();
-  vest.pulses = [];
-  renderScene();
-});
 getElement('saved-sessions').addEventListener('change', () => selectSession(getElement('saved-sessions').value));
 getElement('view-active').addEventListener('click', () => { if (active) selectSession(active.id); });
 getElement('check-connection').addEventListener('click', () => restartPolling(true));
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && replay.playing) pauseReplay();
+  if (document.hidden && view.replay.playing) view.pause();
   restartPolling(true);
 });
-resetView();
 restartPolling(true);
